@@ -1,10 +1,14 @@
 [project]
-name = "cortex-agents-mcp"
+name = "iflow-mcp_snowflake-labs-cortex-agents-mcp"
 version = "0.1.0"
-description = "Add your description here"
+description = "MCP server for Snowflake Cortex Agents - allows agents to interact with Cortex Agents as a tool"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.28.1",
     "mcp[cli]>=1.7.1",
+    "python-dotenv>=1.0.0",
 ]
+
+[project.scripts]
+cortex-agents-mcp = "cortex_agents:main"

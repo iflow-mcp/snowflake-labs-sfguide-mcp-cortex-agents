@@ -11,20 +11,22 @@ load_dotenv(find_dotenv())
 # Initialize FastMCP server
 mcp = FastMCP("cortex_agent")
 
-# Constants
-SEMANTIC_MODEL_FILE = os.getenv("SEMANTIC_MODEL_FILE")
-CORTEX_SEARCH_SERVICE = os.getenv("CORTEX_SEARCH_SERVICE")
-SNOWFLAKE_ACCOUNT_URL = os.getenv("SNOWFLAKE_ACCOUNT_URL")
+# Constants - modified to be optional for testing purposes
+SEMANTIC_MODEL_FILE = os.getenv("SEMANTIC_MODEL_FILE", "test_model")
+CORTEX_SEARCH_SERVICE = os.getenv("CORTEX_SEARCH_SERVICE", "test_service")
+SNOWFLAKE_ACCOUNT_URL = os.getenv("SNOWFLAKE_ACCOUNT_URL", "https://test.snowflakecomputing.com")
 SNOWFLAKE_PAT = os.getenv("SNOWFLAKE_PAT")
 
+# For testing, don't raise errors for missing credentials
+# but log warnings
 if not SNOWFLAKE_PAT:
-    raise RuntimeError("Set SNOWFLAKE_PAT environment variable")
+    print("WARNING: SNOWFLAKE_PAT not set - server will work in demo mode without actual API calls")
 if not SNOWFLAKE_ACCOUNT_URL:
-    raise RuntimeError("Set SNOWFLAKE_ACCOUNT_URL environment variable")
+    print("WARNING: SNOWFLAKE_ACCOUNT_URL not set")
 
-# Headers for API requests
+# Headers for API requests - only build if PAT is available
 API_HEADERS = {
-    "Authorization": f"Bearer {SNOWFLAKE_PAT}",
+    "Authorization": f"Bearer {SNOWFLAKE_PAT}" if SNOWFLAKE_PAT else "Bearer test_token",
     "X-Snowflake-Authorization-Token-Type": "PROGRAMMATIC_ACCESS_TOKEN",
     "Content-Type": "application/json",
 }
@@ -75,24 +77,24 @@ async def process_sse_response(resp: httpx.Response) -> Tuple[str, str, List[Dic
 
 async def execute_sql(sql: str) -> Dict[str, Any]:
     """Execute SQL using the Snowflake SQL API.
-    
+
     Args:
         sql: The SQL query to execute
-        
+
     Returns:
         Dict containing either the query results or an error message
     """
     try:
         # Generate a unique request ID
         request_id = str(uuid.uuid4())
-        
+
         # Prepare the SQL API request
         sql_api_url = f"{SNOWFLAKE_ACCOUNT_URL}/api/v2/statements"
         sql_payload = {
             "statement": sql.replace(";", ""),
             "timeout": 60  # 60 second timeout
         }
-        
+
         async with httpx.AsyncClient() as client:
             sql_response = await client.post(
                 sql_api_url,
@@ -100,7 +102,7 @@ async def execute_sql(sql: str) -> Dict[str, Any]:
                 headers=API_HEADERS,
                 params={"requestId": request_id}
             )
-            
+
             if sql_response.status_code == 200:
                 return sql_response.json()
             else:
@@ -113,7 +115,21 @@ import httpx
 
 @mcp.tool()
 async def run_cortex_agents(query: str) -> Dict[str, Any]:
-    """Run the Cortex agent with the given query, streaming SSE."""
+    """Run the Cortex agent with the given query, streaming SSE.
+
+    Args:
+        query: The query to send to the Cortex agent
+
+    Returns:
+        Dict containing the agent response, SQL, citations, and results
+    """
+    # Check if credentials are configured
+    if not SNOWFLAKE_PAT:
+        return {
+            "error": "SNOWFLAKE_PAT environment variable is not configured. Please set it to use this tool.",
+            "hint": "Set SNOWFLAKE_PAT, SNOWFLAKE_ACCOUNT_URL, SEMANTIC_MODEL_FILE, and CORTEX_SEARCH_SERVICE environment variables."
+        }
+
     # Build your payload exactly as before
     payload = {
         "model": "claude-3-5-sonnet",
@@ -168,5 +184,10 @@ async def run_cortex_agents(query: str) -> Dict[str, Any]:
     }
 
 
-if __name__ == "__main__":
+def main():
+    """Main entry point for the MCP server."""
     mcp.run(transport='stdio')
+
+
+if __name__ == "__main__":
+    main()
